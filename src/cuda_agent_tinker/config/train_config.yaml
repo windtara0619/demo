@@ -1,0 +1,64 @@
+# ── CUDA-Agent Tinker Training Configuration ───────────────────────────────
+# Reproduces the training setup from:
+#   "CUDA-Agent: Large-Scale Agentic RL for CUDA Kernel Generation"
+#   arxiv: 2602.24286
+#
+# Required environment variables (copy .env.example → .env):
+#   TINKER_API_KEY      – Tinker API key (https://console.tinker.thinkingmachines.ai)
+#   MODAL_TOKEN_ID      – Modal token ID
+#   MODAL_TOKEN_SECRET  – Modal token secret
+
+# ── Model ──────────────────────────────────────────────────────────────────
+model:
+  # Paper uses Seed1.6 (proprietary 23B-active / 230B-total MoE).
+  # Recommended open alternatives:
+  #   Small  : Qwen/Qwen2.5-Coder-7B-Instruct  (good for debugging)
+  #   Medium : Qwen/Qwen3-30B-A3B               (closest architecture match)
+  #   Large  : Qwen/Qwen2.5-Coder-32B-Instruct
+  model_name: "Qwen/Qwen3-30B-A3B"
+  lora_rank: 64
+  lora_alpha: 64
+  lora_dropout: 0.0
+  max_new_tokens: 16384
+  temperature: 1.0
+  top_p: 0.95
+
+# ── Dataset ────────────────────────────────────────────────────────────────
+dataset:
+  hf_dataset_name: "BytedTsinghua-SIA/CUDA-Agent-Ops-6K"
+  test_frac: 0.05        # 300 problems held out for evaluation
+  dataset_seed: 42
+
+# ── Training ───────────────────────────────────────────────────────────────
+training:
+  # batch_size × group_size = effective samples per step
+  # Paper: global_batch_size = 1024 across 128 H20 GPUs
+  # Scale down proportionally for smaller setups
+  batch_size: 8          # distinct problems per gradient update
+  group_size: 16         # rollouts per problem (GRPO normalisation)
+  n_substeps: 2          # gradient accumulation substeps
+  epochs: 30
+
+  learning_rate: 2.0e-6
+  kl_coeff: 0.0          # KL disabled (matches paper's PPO without KL penalty)
+  filter_constant_groups: true
+
+  # ── Logging ──────────────────────────────────────────────────────────────
+  checkpoint_every_n_batches: 10
+  eval_every_n_batches: 50
+  n_eval_problems: 50
+
+  # ── Reward ───────────────────────────────────────────────────────────────
+  # Discrete reward scheme from Section 3.3 of the paper:
+  #   -1  → incorrect kernel (compile fail / wrong output)
+  #    1  → correct but no meaningful speedup
+  #    2  → correct + >5% faster than eager baseline
+  #    3  → correct + >5% faster than BOTH eager AND torch.compile
+  speedup_threshold: 1.05  # 5% improvement = the minimum success threshold
+
+  # ── Paths ────────────────────────────────────────────────────────────────
+  skill_md_path: "agent_workdir/SKILL.md"
+
+# ── W&B (optional) ─────────────────────────────────────────────────────────
+wandb_project: null   # set to "cuda-agent-tinker" to enable
+wandb_name: null
